@@ -124,6 +124,14 @@ textarea.in{height:auto;min-height:96px;padding:12px 14px;resize:vertical;line-h
 .bk button{height:46px;border-radius:12px;border:1px solid var(--line);background:rgba(62,62,66,.55);color:var(--ink);font-weight:600}.bk button:disabled{opacity:.5}
 .bk p{font-size:13px;color:var(--mute);margin:8px 2px 0;text-align:center}
 .toast{bottom:calc(24px + env(safe-area-inset-bottom))}
+.row{position:relative;border-radius:14px;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.row .rec{position:relative;z-index:1;background:#28282b;touch-action:pan-y;cursor:pointer;-webkit-touch-callout:none}
+.act{position:absolute;right:0;top:0;bottom:0;width:84px;border:0;background:#e5484d;color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:13px;font-weight:600}
+.row.sw .act{display:flex}
+.row.lift{z-index:3;overflow:visible}.row.lift .rec{background:#38383d;box-shadow:0 14px 32px rgba(0,0,0,.65)}.row.lift .act{display:none}
+.hint{text-align:center;font-size:13px;color:var(--mute);margin:6px 0 0}
+.toast.act{pointer-events:auto;display:flex;align-items:center;gap:14px;padding:6px 6px 6px 18px}
+.toast button{border:0;background:#111;color:#fff;border-radius:16px;height:36px;padding:0 14px;font-weight:600}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(max-width:380px){.d{min-height:58px}.d .v{font-size:13px;letter-spacing:-.6px}}
 </style>
@@ -221,10 +229,12 @@ let trades=[],store=null,ready=false;
 const now=new Date();let Y=now.getFullYear(),M=now.getMonth();
 let selDate=dstr(now),draft=null,newUp=[],removed=[],busy=0;
 
-function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2200)}
+function toast(t,act){const e=$('#toast');e.textContent=t;e.classList.toggle('act',!!act);
+  if(act){const b=document.createElement('button');b.textContent=act.label;b.onclick=()=>{e.classList.remove('on');act.fn()};e.appendChild(b)}
+  e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),act?5000:2200)}
 function show(id){document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id===id));window.scrollTo(0,0)}
 function ask(msg,yes){return new Promise(res=>{$('#cMsg').textContent=msg;$('#cYes').textContent=yes||'삭제';$('#confirm').classList.add('on');const done=v=>{$('#confirm').classList.remove('on');$('#cYes').onclick=$('#cNo').onclick=null;res(v)};$('#cYes').onclick=()=>done(true);$('#cNo').onclick=()=>done(false)})}
-const dayList=d=>trades.filter(t=>t.date===d).sort((a,b)=>(a.created||0)-(b.created||0));
+const dayList=d=>trades.filter(t=>t.date===d).sort((a,b)=>((a.order??1e9)-(b.order??1e9))||((a.created||0)-(b.created||0)));
 
 function renderCal(){
   $('#mTitle').textContent=Y+'년 '+(M+1)+'월';
@@ -253,10 +263,11 @@ function renderDay(){
   $('#dCount').textContent=list.length?'매매 '+list.length+'건':'';
   const dp=$('#dPnl');dp.textContent=list.length?money(s):'';dp.className='num '+cls(s);
   $('#dAdd').disabled=!ready;
-  $('#list').innerHTML=list.length?list.map((t,i)=>`<button class="rec" data-id="${esc(t.id)}">
+  const trash='<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+  $('#list').innerHTML=list.length?list.map((t,i)=>`<div class="row" data-id="${esc(t.id)}"><button class="act" data-del aria-label="매매기록 ${i+1} 삭제">${trash}<span>삭제</span></button><div class="rec" role="button" tabindex="0">
     <span class="th"${t.imgs&&t.imgs[0]?` style="background-image:url('${esc(src(t.imgs[0]))}')"`:''}>${t.imgs&&t.imgs[0]?'':'사진 없음'}</span>
     <span class="t"><b>매매기록 ${i+1}</b><span><i class="side ${t.side==='short'?'short':'long'}">${t.side==='short'?'숏':'롱'}</i>${esc(t.qty||0)}계약${t.imgs&&t.imgs.length?' · 사진 '+t.imgs.length+'장':''}</span></span>
-    <span class="pl num ${cls(Number(t.pnl))}">${esc(money(Number(t.pnl)||0))}</span></button>`).join('')
+    <span class="pl num ${cls(Number(t.pnl))}">${esc(money(Number(t.pnl)||0))}</span></div></div>`).join('')+'<p class="hint">꾹 눌러서 순서 바꾸기 · 왼쪽으로 밀어서 삭제</p>'
     :'<div class="empty"><b>아직 기록이 없어요</b>오른쪽 위 ＋ 를 눌러 매매기록을 추가하세요.</div>';
 }
 function render(){renderCal();if($('#vDay').classList.contains('on'))renderDay()}
@@ -312,6 +323,9 @@ async function save(){
   const t={id:draft.id,date:$('#date').value||draft.date,side:draft.side,qty:Math.max(0,parseInt($('#qty').value,10)||0),
     pnl:Math.round(draft.sign*Math.abs(Number(a))*100)/100,entry:$('#entry').value,exit:$('#exit').value,memo:$('#memo').value,
     imgs:draft.imgs.slice(0,3),created:draft.created||Date.now(),updated:Date.now()};
+  const prev=trades.find(x=>x.id===t.id);
+  if(prev&&prev.date===t.date&&prev.order!=null)t.order=prev.order;
+  else{const o=dayList(t.date).filter(x=>x.id!==t.id);t.order=o.length?Math.max(...o.map((x,i)=>x.order??i))+1:0}
   $('#fSave').disabled=true;
   try{await store.save(t);removed.forEach(r=>store.unload(r));
     const i=trades.findIndex(x=>x.id===t.id);if(i<0)trades.push(t);else trades[i]=t;
@@ -329,6 +343,69 @@ async function del(){
   catch(e){toast('삭제하지 못했어요.')}
 }
 
+/* ---------- day list gestures: long-press to reorder, swipe left to delete ---------- */
+const L=$('#list'),SW=84;let G=null,openRow=null,lastG=0,lastTouch=0;
+function setX(row,x,anim){const r=row.querySelector('.rec');r.style.transition=anim?'transform .2s ease':'none';r.style.transform=x?`translateX(${x}px)`:'';row._x=x;
+  if(x<0)row.classList.add('sw');else setTimeout(()=>{if(!row._x)row.classList.remove('sw')},anim?220:0)}
+function closeOpen(){if(openRow){setX(openRow,0,true);openRow=null}}
+function gStart(x,y,target){
+  const row=target.closest('.row');if(!row||target.closest('[data-del]'))return;
+  G={row,x0:x,y0:y,mode:null,base:row._x||0,t:setTimeout(()=>{if(G&&!G.mode)startDrag()},420)};
+}
+function startDrag(){
+  closeOpen();const rows=[...L.querySelectorAll('.row')];
+  G.mode='drag';G.rows=rows;G.idx=rows.indexOf(G.row);G.to=G.idx;G.h=G.row.getBoundingClientRect().height+10;
+  G.row.classList.add('lift');G.row.style.transform='scale(1.02)';
+  rows.forEach(r=>{if(r!==G.row)r.style.transition='transform .18s ease'});
+}
+function gMove(x,y,e){
+  if(!G)return;const dx=x-G.x0,dy=y-G.y0;
+  if(!G.mode){
+    if(Math.abs(dx)<8&&Math.abs(dy)<8)return;
+    clearTimeout(G.t);
+    if(Math.abs(dx)>Math.abs(dy)){G.mode='swipe';if(openRow&&openRow!==G.row)closeOpen()}else{G=null;return}
+  }
+  if(e&&e.cancelable)e.preventDefault();
+  if(G.mode==='swipe')setX(G.row,Math.max(-SW-24,Math.min(0,G.base+dx)),false);
+  else{
+    const n=G.rows.length,ty=Math.max(-G.idx*G.h-12,Math.min((n-1-G.idx)*G.h+12,dy));
+    G.row.style.transform=`translateY(${ty}px) scale(1.02)`;
+    const to=Math.max(0,Math.min(n-1,G.idx+Math.round(ty/G.h)));G.to=to;
+    G.rows.forEach((r,i)=>{if(r===G.row)return;let s=0;if(G.idx<to&&i>G.idx&&i<=to)s=-G.h;if(G.idx>to&&i<G.idx&&i>=to)s=G.h;r.style.transform=s?`translateY(${s}px)`:''});
+  }
+}
+async function gEnd(){
+  if(!G)return;clearTimeout(G.t);const g=G;G=null;if(!g.mode)return;
+  lastG=Date.now();
+  if(g.mode==='swipe'){const open=(g.row._x||0)<-40;setX(g.row,open?-SW:0,true);openRow=open?g.row:null;return}
+  const ids=g.rows.map(r=>r.dataset.id),[m]=ids.splice(g.idx,1);ids.splice(g.to,0,m);
+  g.row.classList.remove('lift');g.rows.forEach(r=>{r.style.transition='';r.style.transform=''});
+  if(g.to!==g.idx){await reorder(ids);toast('순서를 바꿨어요')}else renderDay();
+}
+async function reorder(ids){
+  for(let i=0;i<ids.length;i++){const t=trades.find(x=>x.id===ids[i]);if(t&&t.order!==i){t.order=i;try{await store.save(t)}catch(e){}}}
+  renderDay();
+}
+async function removeTrade(t){
+  try{await store.remove(t.id)}catch(e){toast('삭제하지 못했어요');return}
+  openRow=null;trades=trades.filter(x=>x.id!==t.id);render();renderDay();
+  let undone=false;const timer=setTimeout(()=>{if(!undone)(t.imgs||[]).forEach(r=>store.unload(r))},6000);
+  toast('삭제했어요',{label:'되돌리기',fn:async()=>{undone=true;clearTimeout(timer);try{await store.save(t);trades.push(t);render();renderDay();toast('되돌렸어요')}catch(e){toast('되돌리지 못했어요')}}});
+}
+L.addEventListener('touchstart',e=>{lastTouch=Date.now();if(e.touches.length>1){if(G)clearTimeout(G.t);G=null;return}const p=e.touches[0];gStart(p.clientX,p.clientY,e.target)},{passive:true});
+L.addEventListener('touchmove',e=>{lastTouch=Date.now();const p=e.touches[0];gMove(p.clientX,p.clientY,e)},{passive:false});
+L.addEventListener('touchend',()=>{lastTouch=Date.now();gEnd()});L.addEventListener('touchcancel',()=>{lastTouch=Date.now();gEnd()});
+L.addEventListener('mousedown',e=>{if(e.button||Date.now()-lastTouch<800)return;gStart(e.clientX,e.clientY,e.target)});
+window.addEventListener('mousemove',e=>{if(G&&Date.now()-lastTouch>800)gMove(e.clientX,e.clientY,e)});
+window.addEventListener('mouseup',()=>{if(Date.now()-lastTouch>800)gEnd()});
+L.addEventListener('contextmenu',e=>{if(e.target.closest('.row'))e.preventDefault()});
+L.onclick=e=>{
+  if(Date.now()-lastG<400)return;
+  const del=e.target.closest('[data-del]');if(del){const t=trades.find(x=>x.id===del.closest('.row').dataset.id);if(t)removeTrade(t);return}
+  if(openRow){closeOpen();return}
+  const b=e.target.closest('.row');if(!b)return;const t=trades.find(x=>x.id===b.dataset.id);if(t)openForm(t)};
+L.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('rec')){const t=trades.find(x=>x.id===e.target.closest('.row').dataset.id);if(t)openForm(t)}});
+
 /* ---------- events ---------- */
 $('#prev').onclick=()=>{if(--M<0){M=11;Y--}renderCal()};
 $('#next').onclick=()=>{if(++M>11){M=0;Y++}renderCal()};
@@ -336,7 +413,6 @@ $('#goToday').onclick=()=>{const n=new Date();Y=n.getFullYear();M=n.getMonth();r
 $('#grid').onclick=e=>{const b=e.target.closest('[data-d]');if(!b)return;selDate=b.dataset.d;renderDay();show('vDay')};
 $('#dBack').onclick=()=>{renderCal();show('vCal')};
 $('#dAdd').onclick=()=>{if(ready)openForm(null)};
-$('#list').onclick=e=>{const b=e.target.closest('[data-id]');if(!b)return;const t=trades.find(x=>x.id===b.dataset.id);if(t)openForm(t)};
 $('#fCancel').onclick=cancel;$('#fSave').onclick=save;$('#fDel').onclick=del;
 $('#form').onsubmit=e=>{e.preventDefault();save()};
 $('#side').onclick=e=>{const b=e.target.closest('button');if(b){draft.side=b.dataset.v;paintSeg()}};
@@ -372,6 +448,7 @@ renderCal();
     remove:id=>tx(d,'trades','readwrite',x=>x.objectStore('trades').delete(id)),
     upload:async b=>{const id='img_'+uid();await tx(d,'images','readwrite',x=>x.objectStore('images').put(b,id));urls.set(id,URL.createObjectURL(b));return id},
     unload:r=>{tx(d,'images','readwrite',x=>x.objectStore('images').delete(r)).catch(()=>{});const u=urls.get(r);if(u)URL.revokeObjectURL(u);urls.delete(r)}};
+  await fixOrder();
   const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
   setReady(standalone?'':'사파리 아래쪽 공유 버튼 → "홈 화면에 추가"로 앱처럼 설치해서 쓰세요. 홈 화면 앱과 사파리는 기록이 따로 저장돼요.');
   paintBackup();
@@ -394,9 +471,11 @@ renderCal();
     if(!await ask('백업의 기록 '+data.trades.length+'건을 불러올까요? 같은 기록은 백업 내용으로 바뀌고, 나머지 기록은 그대로 남아요.','불러오기'))return;
     try{for(const [k,v] of Object.entries(data.images||{})){if(urls.has(k))continue;const b=await fromData(v);await tx(d,'images','readwrite',x=>x.objectStore('images').put(b,k));urls.set(k,URL.createObjectURL(b))}
       for(const t of data.trades){if(!t||!t.id||!t.date)continue;await store.save(t);const i=trades.findIndex(x=>x.id===t.id);if(i<0)trades.push(t);else trades[i]=t}
-      render();toast('불러왔어요');
+      await fixOrder();render();toast('불러왔어요');
     }catch(x){toast('불러오는 중 문제가 생겼어요')}};
 })();
+async function fixOrder(){const days=[...new Set(trades.filter(t=>t.order==null).map(t=>t.date))];
+  for(const d of days)for(const [i,t] of dayList(d).entries())if(t.order!==i){t.order=i;try{await store?.save(t)}catch(e){}}}
 function paintBackup(){let t=null;try{t=Number(localStorage.getItem('gj-last-backup'))||null}catch(e){}
   const days=t?Math.floor((Date.now()-t)/864e5):null;
   $('#bkNote').textContent=t?'마지막 백업: '+(days===0?'오늘':days+'일 전'):'아직 백업한 적이 없어요. 폰을 바꾸거나 앱을 지우면 기록이 사라지니 가끔 백업해 두세요.'}
